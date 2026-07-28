@@ -73,6 +73,7 @@
   <div id="moreMenuDropdown" class="hidden absolute right-4 top-14 z-40 bg-white text-slate-700 rounded-lg shadow-2xl w-56 py-2 text-sm">
     <button id="importBtn" class="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center gap-2"><i class="fa-solid fa-file-import w-4"></i> Импорт из Excel</button>
     <button id="exportCsvBtn" class="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center gap-2"><i class="fa-solid fa-file-csv w-4"></i> Экспорт базы (CSV)</button>
+    <button id="exportKitchenBtn" class="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center gap-2"><i class="fa-solid fa-kitchen-set w-4"></i> Экспорт для Kitchen OS</button>
     <button id="backupBtn" class="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center gap-2"><i class="fa-solid fa-download w-4"></i> Скачать бэкап правок</button>
     <button id="restoreBtn" class="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center gap-2"><i class="fa-solid fa-upload w-4"></i> Восстановить бэкап</button>
   </div>
@@ -5907,6 +5908,50 @@ document.getElementById('exportCsvBtn').addEventListener('click', () => {
   const csv = '﻿' + headers.join(',') + '\n' + rows.join('\n');
   downloadFile('rational-chef-recipes.csv', csv, 'text/csv;charset=utf-8');
   document.getElementById('moreMenuDropdown').classList.add('hidden');
+});
+
+// Kitchen OS doesn't have oven mode/temp/humidity or kashrut fields on a
+// recipe — rather than changing its data model, those get folded into the
+// same free-text "Технология приготовления" field it already has.
+function buildKitchenOsDescription(r) {
+  const lines = [];
+  if (r.kashrut) lines.push(`Кашрут: ${r.kashrut}`);
+  if (r.mode && r.mode !== 'Без термички') {
+    const parts = [r.mode];
+    if (r.temp && r.temp !== '0') parts.push(`${r.temp}°C`);
+    if (r.humidity && r.humidity !== '0') parts.push(`влажность ${r.humidity}%`);
+    if (r.time && r.time !== '0') parts.push(formatTime(r.time));
+    lines.push(`Режим печи: ${parts.join(', ')}`);
+  }
+  if (r.friday) lines.push('', 'День 1 (заготовка):', unescapeNewlines(r.friday));
+  if (r.saturday) lines.push('', 'День 2 (подача):', unescapeNewlines(r.saturday));
+  if (r.tip) lines.push('', `Совет: ${unescapeNewlines(r.tip)}`);
+  return lines.join('\n');
+}
+
+document.getElementById('exportKitchenBtn').addEventListener('click', () => {
+  const source = selectedForShopping.size > 0
+    ? workingRecipes.filter(r => selectedForShopping.has(r.id))
+    : workingRecipes;
+  const payload = source.map(r => ({
+    name: r.name,
+    ingredients: (r.ingredientsParsed || parseIngredients(r.ingredients)).map(i => ({ name: i.name, qty: i.qty, unit: i.unit })),
+    description: buildKitchenOsDescription(r),
+  }));
+  const json = JSON.stringify(payload);
+  const finish = () => {
+    alert(`Скопировано рецептов: ${payload.length}${selectedForShopping.size > 0 ? ' (только отмеченные)' : ' (вся база)'}.\nВставьте в Kitchen OS → Меню → Рецепты → «Импорт из Rational Chef OS».`);
+    document.getElementById('moreMenuDropdown').classList.add('hidden');
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(json).then(finish).catch(() => {
+      downloadFile('rational-chef-export.json', json, 'application/json;charset=utf-8');
+      document.getElementById('moreMenuDropdown').classList.add('hidden');
+    });
+  } else {
+    downloadFile('rational-chef-export.json', json, 'application/json;charset=utf-8');
+    document.getElementById('moreMenuDropdown').classList.add('hidden');
+  }
 });
 
 document.getElementById('importFileInput').addEventListener('change', (e) => {
